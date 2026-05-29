@@ -346,15 +346,6 @@ select.field-input { background-image: none; }
 .dcb-item .dv { font-family: 'DM Mono', monospace; font-size: 15px; font-weight: 500; margin-top: 1px; }
 .dcb-item .dv.g { color: #93c5fd; }
 .dcb-item .dv.n { color: #6ee7b7; }
-
-/* ── Bonus toggle ── */
-.tog-outer { position:relative; width:34px; height:19px; display:inline-block; }
-.tog-outer input { opacity:0; width:0; height:0; }
-.tog-inner { position:absolute; inset:0; background:var(--border); border-radius:19px; cursor:pointer; transition:.2s; }
-.tog-inner:before { content:''; position:absolute; width:13px; height:13px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; }
-.tog-outer input:checked + .tog-inner { background:var(--accent); }
-.tog-outer input:checked + .tog-inner:before { transform:translateX(15px); }
-
 </style>
 </head>
 <body>
@@ -969,183 +960,163 @@ async function deleteMonth() {
 function renderGraph() {
   const years = getYears();
   if (!years.length) { setContent('<div class="empty-state" style="padding:80px 24px"><div class="empty-icon">📊</div><p>データがありません</p></div>'); return; }
+  if (!years.includes(S.graphYear)) S.graphYear = years[0];
 
-  const html = `<div class="graph-page">
-    <div class="card" style="margin-bottom:12px">
-      <div class="card-hdr"><h2>📈 月給の推移</h2>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:normal;cursor:pointer;">
-          <span id="bonus-tog-lbl" style="color:var(--muted);">賞与を表示</span>
-          <span class="tog-outer"><input type="checkbox" id="bonus-tog" checked onchange="updateBonusVis()"><span class="tog-inner"></span></span>
-        </label>
-      </div>
-      <div class="card-body" style="padding:10px 8px">
-        <div class="chart-legend">
-          <div class="legend-item"><div class="legend-dot" style="background:#1d4ed8"></div>月給（額面）</div>
-          <div class="legend-item" id="leg-summer"><div class="legend-dot" style="background:rgba(239,159,39,0.7);border-radius:2px;"></div>夏季賞与</div>
-          <div class="legend-item" id="leg-winter"><div class="legend-dot" style="background:rgba(186,117,23,0.7);border-radius:2px;"></div>冬季賞与</div>
-        </div>
-        <div class="chart-wrap" style="height:260px;position:relative;">
-          <canvas id="c-combo"></canvas>
+  let html = `<div class="graph-page">
+    <div class="graph-year-nav">
+      <button class="yr-btn" id="g-prev" onclick="shiftGY(-1)">‹</button>
+      <span class="yr-lbl" id="g-yr-lbl">${S.graphYear}年</span>
+      <button class="yr-btn" id="g-next" onclick="shiftGY(+1)">›</button>
+    </div>
+    <div class="sub-tabs">
+      <button class="sub-tab${S.graphTab==='monthly'?' active':''}" id="st-monthly" onclick="setGTab('monthly')">📅 月次推移</button>
+      <button class="sub-tab${S.graphTab==='compare'?' active':''}" id="st-compare" onclick="setGTab('compare')">🏆 年収比較</button>
+    </div>
+    <div id="g-monthly" style="display:${S.graphTab==='monthly'?'block':'none'}">
+      <div class="kpi-grid" id="kpi-grid"></div>
+      <div class="card" style="margin-bottom:12px">
+        <div class="card-hdr"><h2>📊 月次グラフ（タップで詳細）</h2></div>
+        <div class="card-body" style="padding:10px 8px">
+          <div class="chart-legend">
+            <div class="legend-item"><div class="legend-dot" style="background:var(--gross)"></div>給与額面</div>
+            <div class="legend-item"><div class="legend-dot" style="background:var(--net)"></div>給与手取</div>
+            <div class="legend-item"><div class="legend-dot" style="background:var(--bonus-gross)"></div>賞与</div>
+          </div>
+          <div class="chart-wrap"><canvas id="c-monthly"></canvas><div class="chart-tip" id="tip-m"></div></div>
         </div>
       </div>
     </div>
-    <div class="card" style="margin-bottom:12px">
-      <div class="card-hdr"><h2>🏆 年収比較</h2></div>
-      <div id="cmp-list"></div>
+    <div id="g-compare" style="display:${S.graphTab==='compare'?'block':'none'}">
+      <div class="card" style="margin-bottom:12px"><div class="card-hdr"><h2>🏆 年収比較</h2></div><div id="cmp-list"></div></div>
+      <div class="card">
+        <div class="card-hdr"><h2>📈 年収推移</h2></div>
+        <div class="card-body" style="padding:10px 8px">
+          <div class="chart-legend">
+            <div class="legend-item"><div class="legend-dot" style="background:var(--gross)"></div>年収(額面)</div>
+            <div class="legend-item"><div class="legend-dot" style="background:var(--net)"></div>年収(手取)</div>
+          </div>
+          <div class="chart-wrap"><canvas id="c-yearly"></canvas></div>
+        </div>
+      </div>
     </div>
   </div>`;
 
   setContent(html);
-  S._bonusVis = true;
-  renderComboChart();
-  renderCmp();
+  refreshGraph();
 }
 
-function renderComboChart() {
-  const canvas = document.getElementById('c-combo');
-  if (!canvas) return;
-
-  const records = [...S.allData].sort((a,b) => a.year!==b.year ? a.year-b.year : a.month-b.month);
-  if (!records.length) return;
-
-  const labels = records.map(r => `${r.year}/${String(r.month).padStart(2,'0')}`);
-  const salaryData  = records.map(r => Math.round((+r.salaryGross||0)/1000)/10);
-  const bonusSummer = records.map(r => (+r.bonusGross>0 && r.month>=4 && r.month<=8) ? Math.round((+r.bonusGross||0)/1000)/10 : null);
-  const bonusWinter = records.map(r => (+r.bonusGross>0 && (r.month>=11||r.month<=3)) ? Math.round((+r.bonusGross||0)/1000)/10 : null);
-
-  const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
-  const tc = isDark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.4)';
-  const gc = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)';
-
-  if (S._comboChart) { S._comboChart.destroy(); S._comboChart = null; }
-
-  // 賞与ラベルプラグイン: バーの上に「X.Xヶ月」を表示
-  const bonusLabelPlugin = {
-    id: 'bonusLabel',
-    afterDatasetsDraw(chart) {
-      const { ctx } = chart;
-      chart.data.datasets.forEach((ds, di) => {
-        if (ds.label !== '夏季賞与' && ds.label !== '冬季賞与') return;
-        if (ds.hidden) return;
-        const meta = chart.getDatasetMeta(di);
-        meta.data.forEach((bar, i) => {
-          const bonusVal = ds.data[i];
-          if (bonusVal == null) return;
-          const salaryVal = chart.data.datasets[2].data[i]; // 月給ライン
-          if (!salaryVal) return;
-          const ratio = (bonusVal / salaryVal).toFixed(2);
-          const label = ratio + 'ヶ月';
-          ctx.save();
-          ctx.font = 'bold 10px "DM Mono", monospace';
-          ctx.fillStyle = ds.label === '夏季賞与' ? '#b45309' : '#92400e';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'bottom';
-          ctx.fillText(label, bar.x, bar.y - 3);
-          ctx.restore();
-        });
-      });
-    }
-  };
-
-  // 年境界の縦線プラグイン
-  const yearLinePlugin = {
-    id: 'yearLines',
-    afterDraw(chart) {
-      const { ctx, chartArea, scales } = chart;
-      if (!chartArea) return;
-      ctx.save();
-      records.forEach((r, i) => {
-        if (i === 0) return;
-        if (records[i].year !== records[i-1].year) {
-          const x = scales.x.getPixelForValue(i);
-          ctx.strokeStyle = 'rgba(100,100,100,0.25)';
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([4, 3]);
-          ctx.beginPath();
-          ctx.moveTo(x, chartArea.top);
-          ctx.lineTo(x, chartArea.bottom);
-          ctx.stroke();
-          // 年ラベル
-          ctx.setLineDash([]);
-          ctx.font = 'bold 10px "DM Mono", monospace';
-          ctx.fillStyle = 'rgba(100,100,100,0.6)';
-          ctx.textAlign = 'left';
-          ctx.fillText(records[i].year + '年', x + 4, chartArea.top + 12);
-        }
-      });
-      ctx.restore();
-    }
-  };
-
-  canvas.style.height = '280px';
-  S._comboChart = new Chart(canvas, {
-    plugins: [bonusLabelPlugin, yearLinePlugin],
-    data: {
-      labels,
-      datasets: [
-        { type:'bar',  label:'夏季賞与', data:bonusSummer, backgroundColor:'rgba(239,159,39,0.55)', borderColor:'rgba(239,159,39,0.85)', borderWidth:1, borderRadius:3, order:2, hidden:!S._bonusVis },
-        { type:'bar',  label:'冬季賞与', data:bonusWinter, backgroundColor:'rgba(186,117,23,0.55)', borderColor:'rgba(186,117,23,0.85)', borderWidth:1, borderRadius:3, order:2, hidden:!S._bonusVis },
-        { type:'line', label:'月給',     data:salaryData,  borderColor:'#1d4ed8', borderWidth:2.5,
-          pointRadius: 3, pointBackgroundColor: '#1d4ed8', pointBorderColor: '#fff', pointBorderWidth: 1.5,
-          pointHoverRadius: 6, pointHoverBackgroundColor: '#1d4ed8',
-          tension:0.35, fill:false, order:1 }
-      ]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      layout: { padding: { top: 24 } },
-      interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          callbacks: {
-            title: (items) => {
-              const i = items[0].dataIndex;
-              const r = records[i];
-              return `${r.year}年${r.month}月`;
-            },
-            label: ctx => {
-              const base = ` ${ctx.dataset.label}: ${ctx.parsed.y}万円`;
-              if (ctx.dataset.label === '夏季賞与' || ctx.dataset.label === '冬季賞与') {
-                const salaryVal = ctx.chart.data.datasets[2].data[ctx.dataIndex];
-                if (salaryVal) {
-                  const ratio = (ctx.parsed.y / salaryVal).toFixed(2);
-                  return base + ` (月給の${ratio}ヶ月分)`;
-                }
-              }
-              return base;
-            },
-            filter: item => {
-              if (item.dataset.label === '夏季賞与' || item.dataset.label === '冬季賞与') {
-                return item.parsed.y !== null;
-              }
-              return true;
-            }
-          }
-        }
-      },
-      scales: {
-        x: { ticks:{ color:tc, font:{size:10}, autoSkip:true, maxTicksLimit:12, callback:(v,i)=> records[i]?.month === 1 ? records[i].year+'年' : (records[i]?.month % 3 === 1 ? records[i].month+'月' : '') }, grid:{color:gc} },
-        y: { ticks:{ color:tc, font:{size:11}, callback:v=>v+'万' }, grid:{color:gc} }
-      }
-    }
+function refreshGraph() {
+  const yrs = getYears();
+  document.getElementById('g-yr-lbl').textContent = S.graphYear + '年';
+  document.getElementById('g-prev').disabled = yrs.indexOf(S.graphYear) >= yrs.length-1;
+  document.getElementById('g-next').disabled = yrs.indexOf(S.graphYear) <= 0;
+  const yd = S.allData.filter(d => d.year === S.graphYear);
+  renderKPI(yd, S.graphYear);
+  if (S.graphTab === 'monthly') renderMonthlyChart(yd, S.graphYear);
+  else { renderCmp(); renderYearlyLine(); }
+}
+function shiftGY(d) {
+  const yrs = getYears(), i = yrs.indexOf(S.graphYear);
+  const ni = i - d; if(ni<0||ni>=yrs.length) return;
+  S.graphYear = yrs[ni]; refreshGraph();
+}
+function setGTab(t) {
+  S.graphTab = t;
+  ['monthly','compare'].forEach(k => {
+    document.getElementById('st-'+k).classList.toggle('active', k===t);
+    document.getElementById('g-'+k).style.display = k===t?'block':'none';
   });
+  const yd = S.allData.filter(d => d.year===S.graphYear);
+  if (t==='monthly') renderMonthlyChart(yd, S.graphYear);
+  else { renderCmp(); renderYearlyLine(); }
 }
 
-function updateBonusVis() {
-  S._bonusVis = document.getElementById('bonus-tog').checked;
-  const op = S._bonusVis ? '1' : '0.3';
-  ['leg-summer','leg-winter'].forEach(id => { const el=document.getElementById(id); if(el) el.style.opacity=op; });
-  if (S._comboChart) {
-    S._comboChart.data.datasets[0].hidden = !S._bonusVis;
-    S._comboChart.data.datasets[1].hidden = !S._bonusVis;
-    S._comboChart.update();
-  }
+function renderKPI(yd, yr) {
+  const sg = yd.reduce((a,d)=>a+(+d.salaryGross||0),0);
+  const sn = yd.reduce((a,d)=>a+(+d.salaryNet||0),0);
+  const bg = yd.reduce((a,d)=>a+(+d.bonusGross||0),0);
+  const bn = yd.reduce((a,d)=>a+(+d.bonusNet||0),0);
+  const tg = sg+bg, tn = sn+bn;
+  const prev = S.allData.filter(d=>d.year===yr-1).reduce((a,d)=>a+(+d.salaryGross||0)+(+d.bonusGross||0),0);
+  const delta = prev ? ((tg-prev)/prev*100).toFixed(1) : null;
+  const dStr = delta===null?'—':(+delta>=0?`▲${delta}%`:`▼${Math.abs(delta)}%`);
+  const dc = delta===null?'var(--muted)':(+delta>=0?'var(--net)':'var(--danger)');
+  document.getElementById('kpi-grid').innerHTML = `
+    <div class="kpi-card kg"><div class="kl">年収(額面)</div><div class="kv">¥${fmtM(tg)}</div><div class="ks" style="color:${dc}">${dStr} 前年比</div></div>
+    <div class="kpi-card kn"><div class="kl">年収(手取り)</div><div class="kv">¥${fmtM(tn)}</div><div class="ks">控除率 ${tg?((tg-tn)/tg*100).toFixed(1):0}%</div></div>
+    <div class="kpi-card ka"><div class="kl">給与月平均</div><div class="kv">¥${fmtM(yd.length?Math.round(sg/yd.length):0)}</div><div class="ks">${yd.length}ヶ月</div></div>
+    <div class="kpi-card kb"><div class="kl">賞与合計</div><div class="kv">¥${fmtM(bg)}</div><div class="ks">${yd.filter(d=>+d.bonusGross>0).length}回分</div></div>`;
+}
+
+function renderMonthlyChart(yd, yr) {
+  const cvs = document.getElementById('c-monthly');
+  const dpr = window.devicePixelRatio||1, W = cvs.parentElement.clientWidth||300, H = 200;
+  cvs.width=W*dpr; cvs.height=H*dpr; cvs.style.width=W+'px'; cvs.style.height=H+'px';
+  const ctx = cvs.getContext('2d'); ctx.scale(dpr,dpr);
+
+  const months = Array.from({length:12},(_,i)=>{
+    const r = yd.find(d=>d.month===i+1);
+    return { sg:r?+r.salaryGross:0, sn:r?+r.salaryNet:0, bg:r?+r.bonusGross:0, bn:r?+r.bonusNet:0, has:!!r };
+  });
+  const maxV = Math.max(...months.map(m=>m.sg+m.bg), 1);
+  const PL=6,PR=6,PT=18,PB=26,cW=W-PL-PR,cH=H-PT-PB;
+  const gW=cW/12, bW=Math.min(gW*0.28,11);
+  ctx.clearRect(0,0,W,H);
+
+  ctx.strokeStyle='#e2ddd6'; ctx.lineWidth=0.8;
+  for(let i=0;i<=4;i++){const y=PT+cH*(1-i/4);ctx.beginPath();ctx.moveTo(PL,y);ctx.lineTo(W-PR,y);ctx.stroke();}
+  ctx.fillStyle='#9ca3af'; ctx.font=`9px "DM Mono"`; ctx.textAlign='right';
+  ctx.fillText('¥'+fmtM(maxV), W-PR, PT-4);
+
+  months.forEach((m,i)=>{
+    const cx = PL+gW*i+gW/2;
+    const drawBar=(v,color,ox,r2)=>{
+      if(!v)return;
+      const bh=(v/maxV)*cH,x=cx-bW*1.5+ox,y=PT+cH-bh,r=2;
+      ctx.shadowColor=color+'44'; ctx.shadowBlur=4; ctx.fillStyle=color;
+      ctx.beginPath();
+      ctx.moveTo(x+r,y);ctx.lineTo(x+bW-r,y);ctx.quadraticCurveTo(x+bW,y,x+bW,y+r);
+      ctx.lineTo(x+bW,y+bh);ctx.lineTo(x,y+bh);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);
+      ctx.closePath();ctx.fill();ctx.shadowBlur=0;
+    };
+    drawBar(m.sg,'#1d4ed8',0);
+    drawBar(m.sn,'#059669',bW+1);
+    if(m.bg) drawBar(m.bg,'#b45309',bW*2+2);
+    ctx.fillStyle=m.has?'#374151':'#d1d5db';
+    ctx.font=`9px "Noto Sans JP"`; ctx.textAlign='center';
+    ctx.fillText((i+1)+'月',cx,H-7);
+  });
+
+  const tip = document.getElementById('tip-m');
+  const onTap = e => {
+    e.preventDefault();
+    const rect = cvs.getBoundingClientRect();
+    const clientX = e.changedTouches ? e.changedTouches[0].clientX
+                  : e.touches        ? e.touches[0].clientX
+                  : e.clientX;
+    const cx = clientX - rect.left;
+    const col = Math.floor((cx - PL) / gW);
+    if (col < 0 || col > 11 || !months[col].has) { tip.classList.remove('vis'); return; }
+    const m = months[col];
+    let html = `<b>${yr}年${col+1}月</b><br>💴 額面 ¥${N(m.sg)}<br>💴 手取 ¥${N(m.sn)}`;
+    if (m.bg) html += `<br>🎁 賞与額面 ¥${N(m.bg)}<br>🎁 賞与手取 ¥${N(m.bn)}`;
+    tip.innerHTML = html;
+    const tipW = 155;
+    const left = Math.min(Math.max(cx - tipW/2, 4), W - tipW - 4);
+    tip.style.left = left + 'px';
+    tip.style.top = (PT + 4) + 'px';
+    tip.classList.add('vis');
+  };
+  cvs.addEventListener('touchend', onTap, { passive: false });
+  cvs.addEventListener('click', onTap);
+  // グラフ以外をタップしたら消える
+  const hideTip = e => { if (e.target !== cvs) tip.classList.remove('vis'); };
+  document.addEventListener('touchend', hideTip, { passive: true });
+  document.addEventListener('click', hideTip);
 }
 
 function renderCmp() {
   const el = document.getElementById('cmp-list');
-  if (!el) return;
   const yrs = getYears();
   if(!yrs.length){el.innerHTML='<div class="empty-state" style="padding:20px"><p>データなし</p></div>';return;}
   const ann = yrs.map(y=>{
@@ -1168,6 +1139,33 @@ function renderCmp() {
       <div class="cmp-right"><span class="delta ${cls}">${ds}</span><span class="cmp-mo">${a.mo}ヶ月</span></div>
     </div>`;
   }).join('');
+}
+
+function renderYearlyLine() {
+  const cvs=document.getElementById('c-yearly');
+  const dpr=window.devicePixelRatio||1, W=cvs.parentElement.clientWidth||300, H=160;
+  cvs.width=W*dpr;cvs.height=H*dpr;cvs.style.width=W+'px';cvs.style.height=H+'px';
+  const ctx=cvs.getContext('2d');ctx.scale(dpr,dpr);ctx.clearRect(0,0,W,H);
+  const yrs=getYears().slice().reverse();
+  if(yrs.length<2){ctx.fillStyle='#9ca3af';ctx.font='13px "Noto Sans JP"';ctx.textAlign='center';ctx.fillText('2年以上のデータが揃うと表示されます',W/2,H/2);return;}
+  const ann=yrs.map(y=>{const d=S.allData.filter(s=>s.year===y);return{g:d.reduce((a,s)=>a+(+s.salaryGross||0)+(+s.bonusGross||0),0),n:d.reduce((a,s)=>a+(+s.salaryNet||0)+(+s.bonusNet||0),0)};});
+  const maxV=Math.max(...ann.map(a=>a.g),1);
+  const PL=12,PR=12,PT=14,PB=26,cW=W-PL-PR,cH=H-PT-PB;
+  ctx.strokeStyle='#e2ddd6';ctx.lineWidth=0.8;
+  for(let i=0;i<=4;i++){const y=PT+cH*i/4;ctx.beginPath();ctx.moveTo(PL,y);ctx.lineTo(W-PR,y);ctx.stroke();}
+  const drawLine=(vals,color)=>{
+    const pts=vals.map((v,i)=>({x:PL+cW*i/(yrs.length-1),y:PT+cH-(v/maxV)*cH}));
+    const grad=ctx.createLinearGradient(0,PT,0,PT+cH);grad.addColorStop(0,color+'40');grad.addColorStop(1,color+'00');
+    ctx.beginPath();ctx.moveTo(pts[0].x,PT+cH);pts.forEach(p=>ctx.lineTo(p.x,p.y));ctx.lineTo(pts[pts.length-1].x,PT+cH);ctx.closePath();ctx.fillStyle=grad;ctx.fill();
+    ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.lineJoin='round';pts.forEach((p,i)=>i===0?ctx.moveTo(p.x,p.y):ctx.lineTo(p.x,p.y));ctx.stroke();
+    pts.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,4,0,Math.PI*2);ctx.fillStyle='white';ctx.fill();ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();});
+    ctx.fillStyle=color;ctx.font='9px "DM Mono"';ctx.textAlign='center';
+    pts.forEach((p,i)=>ctx.fillText('¥'+fmtM(vals[i]),p.x,p.y-7));
+  };
+  drawLine(ann.map(a=>a.g),'#1d4ed8');
+  drawLine(ann.map(a=>a.n),'#059669');
+  ctx.fillStyle='#6b7280';ctx.font='9px "Noto Sans JP"';ctx.textAlign='center';
+  yrs.forEach((y,i)=>ctx.fillText(y+'年',PL+cW*i/(yrs.length-1),H-8));
 }
 
 // ════════════════════════════════════════
@@ -1367,6 +1365,5 @@ let _tt;
 function toast(msg){ const el=document.getElementById('toast');el.textContent=msg;el.classList.add('show');clearTimeout(_tt);_tt=setTimeout(()=>el.classList.remove('show'),2500); }
 </script>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 </body>
 </html>
