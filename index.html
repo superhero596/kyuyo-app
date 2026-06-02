@@ -497,9 +497,22 @@ async function loadAll() {
       api({action:'load'}),
       api({action:'getConfig'}),
     ]);
-    S.allData  = r.data   || [];
-    S.config   = cfg      || { fields: [] };
-  } catch(e) { S.allData = []; }
+    S.allData = r.data || [];
+    // cfg の構造を安全に正規化（ネスト・形式ずれ対策）
+    let rawFields = [];
+    if (cfg && Array.isArray(cfg.fields)) rawFields = cfg.fields;
+    else if (cfg && Array.isArray(cfg)) rawFields = cfg;
+    // key の重複を除去（同一keyは最初の1件だけ残す）
+    const seen = new Set();
+    S.config = {
+      fields: rawFields.filter(f => {
+        if (!f || !f.key) return false;
+        if (seen.has(f.key)) return false;
+        seen.add(f.key);
+        return true;
+      })
+    };
+  } catch(e) { S.allData = []; S.config = { fields: [] }; }
   S.loaded = true;
 }
 
@@ -1317,6 +1330,12 @@ function removeCfgField(i) {
 }
 
 async function saveCfg() {
+  // 保存前に S.config.fields の重複を除去（念のため）
+  const seen = new Set();
+  S.config.fields = (S.config.fields || []).filter(f => {
+    if (!f || !f.key || seen.has(f.key)) return false;
+    seen.add(f.key); return true;
+  });
   const btn = document.querySelector('.config-page .btn-primary[onclick="saveCfg()"]');
   if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
   try {
