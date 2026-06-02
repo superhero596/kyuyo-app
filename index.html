@@ -1317,10 +1317,16 @@ function removeCfgField(i) {
 }
 
 async function saveCfg() {
+  const btn = document.querySelector('.config-page .btn-primary[onclick="saveCfg()"]');
+  if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
   try {
     await api({ action:'saveConfig', config: S.config });
+    if (btn) { btn.textContent = '✅ 保存しました'; setTimeout(() => { btn.disabled = false; btn.textContent = '項目設定を保存'; }, 1500); }
     toast('✅ 項目設定を保存しました');
-  } catch(e) { toast('❌ 保存に失敗しました'); }
+  } catch(e) {
+    if (btn) { btn.disabled = false; btn.textContent = '項目設定を保存'; }
+    toast('❌ 保存に失敗しました');
+  }
 }
 
 function saveGasUrl() {
@@ -1338,8 +1344,16 @@ function addField(){
   const label = document.getElementById('new-field-label').value.trim();
   const category = document.getElementById('new-field-category').value;
   if(!label){ toast('❌ 項目名を入力してください'); return; }
+  // ダブルタップ防止: すでに追加済みなら無視
+  const addBtn = document.querySelector('#add-modal .btn-primary');
+  if(addBtn && addBtn.disabled) return;
+  if(addBtn) addBtn.disabled = true;
   if(!S.config.fields) S.config.fields = [];
-  S.config.fields.push({ key: 'c_'+Date.now(), label, category });
+  // 同一ラベル・カテゴリの直前追加との重複を防ぐ
+  const last = S.config.fields[S.config.fields.length - 1];
+  if(!(last && last.label === label && last.category === category)){
+    S.config.fields.push({ key: 'c_'+Date.now(), label, category });
+  }
   closeAddModal();
   renderConfig();
   toast('✅ 項目を追加しました');
