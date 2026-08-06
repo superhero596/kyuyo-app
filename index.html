@@ -217,6 +217,13 @@ html, body { height: 100%; font-family: 'Noto Sans JP', sans-serif; background: 
   background: none; color: var(--danger); font-size: 14px; font-weight: 600;
   font-family: inherit; cursor: pointer; margin-top: 8px;
 }
+.btn-copy-prev {
+  width: 100%; padding: 12px; border: 1.5px solid var(--accent); border-radius: 13px;
+  background: none; color: var(--accent); font-size: 14px; font-weight: 600;
+  font-family: inherit; cursor: pointer; margin-top: 8px;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.btn-copy-prev:disabled { opacity: 0.35; cursor: default; }
 
 /* ── Graph page ── */
 .graph-page { padding: 14px 16px calc(var(--safe-bot) + 16px); }
@@ -497,22 +504,9 @@ async function loadAll() {
       api({action:'load'}),
       api({action:'getConfig'}),
     ]);
-    S.allData = r.data || [];
-    // cfg の構造を安全に正規化（ネスト・形式ずれ対策）
-    let rawFields = [];
-    if (cfg && Array.isArray(cfg.fields)) rawFields = cfg.fields;
-    else if (cfg && Array.isArray(cfg)) rawFields = cfg;
-    // key の重複を除去（同一keyは最初の1件だけ残す）
-    const seen = new Set();
-    S.config = {
-      fields: rawFields.filter(f => {
-        if (!f || !f.key) return false;
-        if (seen.has(f.key)) return false;
-        seen.add(f.key);
-        return true;
-      })
-    };
-  } catch(e) { S.allData = []; S.config = { fields: [] }; }
+    S.allData  = r.data   || [];
+    S.config   = cfg      || { fields: [] };
+  } catch(e) { S.allData = []; }
   S.loaded = true;
 }
 
@@ -710,6 +704,11 @@ function openMonth(year, month) {
 
   const v = k => rec[k] || '';
 
+  // 前月レコードを探す（前月コピー用）
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const prevYear  = month === 1 ? year - 1 : year;
+  const prevRec   = S.allData.find(d => d.year === prevYear && d.month === prevMonth) || null;
+
   // 詳細フィールド（設定から生成）
   const fields = S.config.fields || [];
   const incFields = fields.filter(f => f.category === 'income');
@@ -825,6 +824,7 @@ function openMonth(year, month) {
       </div>
 
       <button class="btn-save" onclick="saveMonth()" id="save-btn">保存する</button>
+      ${prevRec ? `<button class="btn-copy-prev" id="copy-prev-btn" onclick="copyFromPrev()">📋 前月からコピーして保存</button>` : ''}
       ${rec.id ? `<button class="btn-delete" onclick="deleteMonth()">このデータを削除</button>` : ''}
     </div>`;
 
@@ -883,6 +883,41 @@ function updateCalc() {
   document.getElementById('cb-sn').textContent = '¥'+N(sn);
   document.getElementById('cb-bg').textContent = bg ? '¥'+N(bg) : '—';
   document.getElementById('cb-total').textContent = '¥'+N(sn+bn);
+}
+
+async function copyFromPrev() {
+  const {year, month} = S.editKey;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const prevYear  = month === 1 ? year - 1 : year;
+  const prev = S.allData.find(d => d.year === prevYear && d.month === prevMonth);
+  if (!prev) { toast('❌ 前月のデータがありません'); return; }
+
+  const btn = document.getElementById('copy-prev-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
+
+  // 賞与はコピーしない（月によって異なるため）
+  const record = {
+    year, month,
+    salaryGross: prev.salaryGross || 0,
+    salaryNet:   prev.salaryNet   || 0,
+    bonusGross:  0,
+    bonusNet:    0,
+    memo:        '',
+    details:     prev.details ? {...prev.details} : {},
+  };
+
+  try {
+    await api({ action:'save', record });
+    const idx = S.allData.findIndex(d => d.year === year && d.month === month);
+    if (idx >= 0) S.allData[idx] = {...S.allData[idx], ...record};
+    else S.allData.push({ id: Date.now().toString(), ...record });
+    toast(`✅ ${prevYear}年${prevMonth}月の内容をコピーして保存しました`);
+    // 画面を最新状態で再描画
+    setTimeout(() => openMonth(year, month), 600);
+  } catch(e) {
+    toast('❌ 保存に失敗しました');
+    if (btn) { btn.disabled = false; btn.textContent = '📋 前月からコピーして保存'; }
+  }
 }
 
 async function saveMonth() {
@@ -1330,22 +1365,10 @@ function removeCfgField(i) {
 }
 
 async function saveCfg() {
-  // 保存前に S.config.fields の重複を除去（念のため）
-  const seen = new Set();
-  S.config.fields = (S.config.fields || []).filter(f => {
-    if (!f || !f.key || seen.has(f.key)) return false;
-    seen.add(f.key); return true;
-  });
-  const btn = document.querySelector('.config-page .btn-primary[onclick="saveCfg()"]');
-  if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
   try {
     await api({ action:'saveConfig', config: S.config });
-    if (btn) { btn.textContent = '✅ 保存しました'; setTimeout(() => { btn.disabled = false; btn.textContent = '項目設定を保存'; }, 1500); }
     toast('✅ 項目設定を保存しました');
-  } catch(e) {
-    if (btn) { btn.disabled = false; btn.textContent = '項目設定を保存'; }
-    toast('❌ 保存に失敗しました');
-  }
+  } catch(e) { toast('❌ 保存に失敗しました'); }
 }
 
 function saveGasUrl() {
@@ -1363,16 +1386,8 @@ function addField(){
   const label = document.getElementById('new-field-label').value.trim();
   const category = document.getElementById('new-field-category').value;
   if(!label){ toast('❌ 項目名を入力してください'); return; }
-  // ダブルタップ防止: すでに追加済みなら無視
-  const addBtn = document.querySelector('#add-modal .btn-primary');
-  if(addBtn && addBtn.disabled) return;
-  if(addBtn) addBtn.disabled = true;
   if(!S.config.fields) S.config.fields = [];
-  // 同一ラベル・カテゴリの直前追加との重複を防ぐ
-  const last = S.config.fields[S.config.fields.length - 1];
-  if(!(last && last.label === label && last.category === category)){
-    S.config.fields.push({ key: 'c_'+Date.now(), label, category });
-  }
+  S.config.fields.push({ key: 'c_'+Date.now(), label, category });
   closeAddModal();
   renderConfig();
   toast('✅ 項目を追加しました');
