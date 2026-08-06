@@ -824,7 +824,7 @@ function openMonth(year, month) {
       </div>
 
       <button class="btn-save" onclick="saveMonth()" id="save-btn">保存する</button>
-      ${prevRec ? `<button class="btn-copy-prev" id="copy-prev-btn" onclick="copyFromPrev()">📋 前月からコピーして保存</button>` : ''}
+      ${prevRec ? `<button class="btn-copy-prev" id="copy-prev-btn" onclick="copyFromPrev()">📋 前月の内容を読み込む</button>` : ''}
       ${rec.id ? `<button class="btn-delete" onclick="deleteMonth()">このデータを削除</button>` : ''}
     </div>`;
 
@@ -885,39 +885,36 @@ function updateCalc() {
   document.getElementById('cb-total').textContent = '¥'+N(sn+bn);
 }
 
-async function copyFromPrev() {
+function copyFromPrev() {
   const {year, month} = S.editKey;
   const prevMonth = month === 1 ? 12 : month - 1;
   const prevYear  = month === 1 ? year - 1 : year;
   const prev = S.allData.find(d => d.year === prevYear && d.month === prevMonth);
   if (!prev) { toast('❌ 前月のデータがありません'); return; }
 
-  const btn = document.getElementById('copy-prev-btn');
-  if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
+  // 各入力欄に前月の値を流し込む（保存はしない）
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
+  set('f-sg', prev.salaryGross);
+  set('f-sn', prev.salaryNet);
+  set('f-bg', '');   // 賞与はコピーしない
+  set('f-bn', '');
+  set('f-memo', ''); // メモもリセット
 
-  // 賞与はコピーしない（月によって異なるため）
-  const record = {
-    year, month,
-    salaryGross: prev.salaryGross || 0,
-    salaryNet:   prev.salaryNet   || 0,
-    bonusGross:  0,
-    bonusNet:    0,
-    memo:        '',
-    details:     prev.details ? {...prev.details} : {},
-  };
+  // 詳細項目を復元
+  S.detailFields = prev.details ? {...prev.details} : {};
+  const fields = S.config.fields || [];
+  fields.forEach(f => {
+    const el = document.querySelector(`[data-key="${f.key}"]`);
+    if (el) el.value = S.detailFields[f.key] || '';
+  });
 
-  try {
-    await api({ action:'save', record });
-    const idx = S.allData.findIndex(d => d.year === year && d.month === month);
-    if (idx >= 0) S.allData[idx] = {...S.allData[idx], ...record};
-    else S.allData.push({ id: Date.now().toString(), ...record });
-    toast(`✅ ${prevYear}年${prevMonth}月の内容をコピーして保存しました`);
-    // 画面を最新状態で再描画
-    setTimeout(() => openMonth(year, month), 600);
-  } catch(e) {
-    toast('❌ 保存に失敗しました');
-    if (btn) { btn.disabled = false; btn.textContent = '📋 前月からコピーして保存'; }
+  // 詳細に値があれば詳細パネルを開く
+  if (prev.details && Object.values(prev.details).some(v => +v > 0)) {
+    if (!S.detailOpen) toggleDetail();
   }
+
+  updateCalc();
+  toast(`📋 ${prevYear}年${prevMonth}月の内容を読み込みました。確認して保存してください`);
 }
 
 async function saveMonth() {
