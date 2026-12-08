@@ -41,6 +41,7 @@ html, body { height: 100%; font-family: 'Noto Sans JP', sans-serif; background: 
 .hdr-left h1 { font-size: 20px; font-weight: 900; letter-spacing: -0.5px; line-height: 1; }
 .hdr-left .sub { font-size: 10px; opacity: 0.4; letter-spacing: 1.5px; text-transform: uppercase; margin-top: 3px; }
 .hdr-right { display: flex; gap: 8px; }
+.hdr-btn.syncing { animation: spin 1s linear infinite; opacity: 0.6; }
 .hdr-btn {
   width: 34px; height: 34px; border-radius: 50%; border: none;
   background: rgba(255,255,255,0.12); color: white;
@@ -375,14 +376,37 @@ let S = {
 };
 
 // ── API (全GETで統一) ──────────────────────────────────────
+// 読み込み系だけ自動リトライ（保存系は二重実行を避けるためリトライしない）
+const READ_ACTIONS = ['init', 'load', 'getConfig'];
+const API_TIMEOUT_MS = 30000;
+
 async function api(params) {
   if (GAS_URL === GAS_INIT) return demoApi(params);
   const p = {};
   for (const k in params) {
     p[k] = typeof params[k] === 'object' ? JSON.stringify(params[k]) : params[k];
   }
-  const res = await fetch(GAS_URL + '?' + new URLSearchParams(p));
-  return res.json();
+  const url = GAS_URL + '?' + new URLSearchParams(p);
+  const maxTry = READ_ACTIONS.includes(params.action) ? 2 : 1;
+  let lastErr;
+  for (let i = 0; i < maxTry; i++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      if (json && json.error) { const e = new Error(json.error); e.noRetry = true; throw e; }
+      return json;
+    } catch (e) {
+      lastErr = e;
+      if (e.noRetry) break;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (i < maxTry - 1) await new Promise(r => setTimeout(r, 1500));
+  }
+  throw lastErr;
 }
 
 // ── デモデータ ─────────────────────────────────────────────
@@ -416,6 +440,7 @@ let demoData = [
   {id:'27',year:2023,month:12,salaryGross:421000,salaryNet:319000,bonusGross:760000,bonusNet:572000,memo:'冬季賞与'},
 ];
 function demoApi(p) {
+  if (p.action==='init') return Promise.resolve({data: demoData, config: {fields: []}});
   if (p.action==='load') return Promise.resolve({data: demoData});
   if (p.action==='save') {
     const d = JSON.parse(p.record);
@@ -494,48 +519,111 @@ function demoApi(p) {
 window.addEventListener('DOMContentLoaded', async () => {
   const saved = localStorage.getItem('gas_url');
   if (saved && saved !== GAS_INIT) GAS_URL = saved;
-  await loadAll();
-  renderYears();
+  const cache = loadCache();
+  if (cache) {
+    // 前回のデータを即表示 → 裏で最新を取得
+    S.allData = cache.data;
+    S.config = normalizeConfig(cache.config);
+    S.loaded = true;
+    renderYears();
+    syncInBackground(false);
+  } else {
+    await loadAll();
+    renderYears();
+  }
 });
+
+// ── ローカルキャッシュ ─────────────────────────────────────
+const CACHE_KEY = 'kyuyo_cache_v1';
+function saveCache() {
+  if (GAS_URL === GAS_INIT) return;
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ url: GAS_URL, data: S.allData, config: S.config, ts: Date.now() }));
+  } catch(e) {}
+}
+function loadCache() {
+  if (GAS_URL === GAS_INIT) return null;
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    if (c && c.url === GAS_URL && Array.isArray(c.data)) return c;
+  } catch(e) {}
+  return null;
+}
+
+// cfg の構造を安全に正規化（ネスト・形式ずれ・key重複対策）
+function normalizeConfig(cfg) {
+  let rawFields = [];
+  if (cfg && Array.isArray(cfg.fields)) rawFields = cfg.fields;
+  else if (cfg && Array.isArray(cfg)) rawFields = cfg;
+  const seen = new Set();
+  return {
+    fields: rawFields.filter(f => {
+      if (!f || !f.key) return false;
+      if (seen.has(f.key)) return false;
+      seen.add(f.key);
+      return true;
+    })
+  };
+}
+
+// 1リクエストで全取得（GAS未更新なら従来の2リクエストにフォールバック）
+async function fetchAll() {
+  try {
+    const x = await api({action:'init'});
+    return { data: x.data || [], config: normalizeConfig(x.config) };
+  } catch(e) {
+    if (!/Unknown action/.test(e.message || '')) throw e;
+    const [r, cfg] = await Promise.all([api({action:'load'}), api({action:'getConfig'})]);
+    return { data: r.data || [], config: normalizeConfig(cfg) };
+  }
+}
 
 async function loadAll() {
   S.loadError = false;
-  const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 15000));
   try {
-    const [r, cfg] = await Promise.race([
-      Promise.all([api({action:'load'}), api({action:'getConfig'})]),
-      timeout.then(() => { throw new Error('timeout'); })
-    ]);
-    S.allData = r.data || [];
-    // cfg の構造を安全に正規化（ネスト・形式ずれ対策）
-    let rawFields = [];
-    if (cfg && Array.isArray(cfg.fields)) rawFields = cfg.fields;
-    else if (cfg && Array.isArray(cfg)) rawFields = cfg;
-    // key の重複を除去（同一keyは最初の1件だけ残す）
-    const seen = new Set();
-    S.config = {
-      fields: rawFields.filter(f => {
-        if (!f || !f.key) return false;
-        if (seen.has(f.key)) return false;
-        seen.add(f.key);
-        return true;
-      })
-    };
+    const x = await fetchAll();
+    S.allData = x.data;
+    S.config = x.config;
+    saveCache();
   } catch(e) {
-    S.allData = [];
+    // 失敗時は手元のデータ（キャッシュ）をそのまま残す
     S.config = S.config || { fields: [] };
     S.loadError = true;
   }
   S.loaded = true;
 }
 
+// 表示中のデータを残したまま裏で最新を取得
+async function syncInBackground(manual) {
+  if (S.syncing) return;
+  S.syncing = true; setSyncUI(true);
+  const before = JSON.stringify([S.allData, S.config]);
+  const prevErr = !!S.loadError;
+  await loadAll();
+  S.syncing = false; setSyncUI(false);
+  const changed = before !== JSON.stringify([S.allData, S.config]);
+  if (changed || prevErr !== S.loadError) refreshCurrentView();
+  if (S.loadError) toast('⚠️ 最新データを取得できませんでした（前回のデータを表示中）');
+  else if (manual) toast(changed ? '✅ 最新データに更新しました' : '✅ 最新の状態です');
+}
+
+function setSyncUI(on) {
+  document.querySelectorAll('.hdr-btn.sync-btn').forEach(b => b.classList.toggle('syncing', on));
+}
+
+// 入力中・設定編集中の画面は書き換えない
+function refreshCurrentView() {
+  if (S.editKey) return;
+  if (S.tab === 'years') { S.viewYear != null ? openYear(S.viewYear) : renderYears(); }
+  else if (S.tab === 'graph') renderGraph();
+}
+
 async function reloadAll() {
+  if (S.allData.length) return syncInBackground(true);
   const content = document.getElementById('content');
   if (content) content.innerHTML = '<div class="empty-state"><div class="spinner" style="margin:0 auto 12px"></div><p>再読み込み中...</p></div>';
   S.loaded = false;
-  S.loadError = false;
   await loadAll();
-  renderYears();
   switchTab('years');
 }
 
@@ -570,13 +658,16 @@ function renderYears() {
   S.viewYear = null;
   S.editKey = null;
   updateHdr('給与帳', [
-    `<button class="hdr-btn" onclick="reloadAll()" title="再読み込み">🔄</button>`,
+    `<button class="hdr-btn sync-btn${S.syncing?' syncing':''}" onclick="reloadAll()" title="再読み込み">🔄</button>`,
     `<button class="hdr-btn" onclick="showAddYear()" title="年を追加">＋</button>`
   ]);
   const years = getYears();
   const curYear = new Date().getFullYear();
   let html = '<div class="year-section">';
-  if (S.loadError) {
+  if (S.loadError && years.length) {
+    html += `<div class="url-banner" style="margin:0 0 12px;align-items:center">⚠️ <span style="flex:1">最新データを取得できませんでした。前回のデータを表示中です。</span><a href="#" onclick="reloadAll();return false">再試行</a></div>`;
+  }
+  if (S.loadError && !years.length) {
     html += `<div class="empty-state" style="padding:60px 24px">
       <div class="empty-icon">⚠️</div>
       <p style="margin-bottom:16px">データの読み込みに失敗しました</p>
@@ -661,6 +752,7 @@ async function deleteYear(year) {
   try {
     await api({action:'deleteYear', year});
     S.allData = S.allData.filter(d => d.year !== year);
+    saveCache();
     renderYears();
     toast(`🗑 ${year}年を削除しました`);
   } catch(e) { toast('❌ 削除に失敗しました'); }
@@ -974,6 +1066,7 @@ async function saveMonth() {
     const idx = S.allData.findIndex(d => d.year===year && d.month===month);
     if (idx >= 0) S.allData[idx] = {...S.allData[idx], ...record};
     else S.allData.push({ id: Date.now().toString(), ...record });
+    saveCache();
 
     // 確認モーダル
     showConfirm({year, month, sg, sn, bg, bn, memo});
@@ -1029,6 +1122,7 @@ async function deleteMonth() {
     if (rec) {
       await api({ action:'save', record: {year, month, salaryGross:0, salaryNet:0, bonusGross:0, bonusNet:0, memo:''} });
       S.allData = S.allData.filter(d => !(d.year===year && d.month===month));
+      saveCache();
     }
     toast('🗑 削除しました');
     openYear(year);
@@ -1400,6 +1494,7 @@ function removeCfgField(i) {
 async function saveCfg() {
   try {
     await api({ action:'saveConfig', config: S.config });
+    saveCache();
     toast('✅ 項目設定を保存しました');
   } catch(e) { toast('❌ 保存に失敗しました'); }
 }
