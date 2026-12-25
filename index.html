@@ -107,10 +107,10 @@ html, body { height: 100%; font-family: 'Noto Sans JP', sans-serif; background: 
 }
 .year-badge.current { background: var(--ink); color: white; }
 .year-kpis { display: grid; grid-template-columns: 1fr 1fr 1fr; border-top: 1px solid var(--border); }
-.year-kpi { padding: 10px 14px; border-right: 1px solid var(--border); }
+.year-kpi { padding: 10px 8px 10px 10px; min-width: 0; border-right: 1px solid var(--border); }
 .year-kpi:last-child { border-right: none; }
 .year-kpi .kl { font-size: 9px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--muted); }
-.year-kpi .kv { font-family: 'DM Mono', monospace; font-size: 14px; font-weight: 500; margin-top: 2px; }
+.year-kpi .kv { font-family: 'DM Mono', monospace; font-size: 13px; letter-spacing: -0.3px; font-weight: 500; margin-top: 2px; }
 .year-kpi .kv.g { color: var(--gross); }
 .year-kpi .kv.n { color: var(--net); }
 .year-kpi .kv.b { color: var(--bonus-gross); }
@@ -159,7 +159,7 @@ html, body { height: 100%; font-family: 'Noto Sans JP', sans-serif; background: 
   display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;
 }
 .ytb-item .yl { font-size: 9px; opacity: 0.5; letter-spacing: 0.5px; text-transform: uppercase; }
-.ytb-item .yv { font-family: 'DM Mono', monospace; font-size: 16px; font-weight: 500; margin-top: 2px; }
+.ytb-item .yv { font-family: 'DM Mono', monospace; letter-spacing: -0.3px; font-size: 14px; font-weight: 500; margin-top: 2px; }
 .ytb-item .yv.g { color: #93c5fd; }
 .ytb-item .yv.n { color: #6ee7b7; }
 .ytb-item .yv.b { color: #fcd34d; }
@@ -261,7 +261,7 @@ html, body { height: 100%; font-family: 'Noto Sans JP', sans-serif; background: 
 .bar-row { display: flex; align-items: center; gap: 6px; }
 .bar-bg { flex: 1; height: 7px; background: var(--paper); border-radius: 4px; overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 4px; transition: width 0.7s cubic-bezier(0.4,0,0.2,1); min-width: 2px; }
-.bar-amt { font-family: 'DM Mono', monospace; font-size: 11px; width: 64px; text-align: right; flex-shrink: 0; }
+.bar-amt { font-family: 'DM Mono', monospace; font-size: 11px; width: 80px; text-align: right; flex-shrink: 0; }
 .cmp-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
 .delta { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 20px; }
 .delta.up   { background: #dcfce7; color: #166534; }
@@ -326,7 +326,6 @@ select.field-input { background-image: none; }
 }
 .detail-toggle.open { border-color: var(--accent); color: var(--accent); background: #eef2ff; }
 .detail-toggle .arrow { transition: transform 0.25s; }
-.detail-toggle.open .arrow { transform: rotate(180deg); }
 
 .detail-panel {
   overflow: hidden;
@@ -643,8 +642,13 @@ function switchTab(tab) {
 function getYears() {
   return [...new Set(S.allData.map(d=>d.year))].sort((a,b)=>b-a);
 }
+// その年の月次データ（源泉徴収票の行と、削除済みで金額ゼロの行は除く）
+function monthRows(year) {
+  return S.allData.filter(d => d.year===year && d.month>=1 && d.month<=12 &&
+    (+d.salaryGross || +d.salaryNet || +d.bonusGross || +d.bonusNet));
+}
 function yearSummary(year) {
-  const rows = S.allData.filter(d=>d.year===year);
+  const rows = monthRows(year);
   const salaryGross = rows.reduce((a,d)=>a+(+d.salaryGross||0),0);
   const salaryNet   = rows.reduce((a,d)=>a+(+d.salaryNet||0),0);
   const bonusGross  = rows.reduce((a,d)=>a+(+d.bonusGross||0),0);
@@ -695,9 +699,9 @@ function renderYears() {
           </div>
         </div>
         <div class="year-kpis">
-          <div class="year-kpi"><div class="kl">年収(額面)</div><div class="kv g">¥${fmtM(sm.totalGross)}</div></div>
-          <div class="year-kpi"><div class="kl">年収(手取)</div><div class="kv n">¥${fmtM(sm.totalNet)}</div></div>
-          <div class="year-kpi"><div class="kl">賞与合計</div><div class="kv b">¥${fmtM(sm.bonusGross)}</div></div>
+          <div class="year-kpi"><div class="kl">年収(額面)</div><div class="kv g">¥${N(sm.totalGross)}</div></div>
+          <div class="year-kpi"><div class="kl">年収(手取)</div><div class="kv n">¥${N(sm.totalNet)}</div></div>
+          <div class="year-kpi"><div class="kl">賞与合計</div><div class="kv b">¥${N(sm.bonusGross)}</div></div>
         </div>
       </div>`;
     }).join('');
@@ -779,9 +783,9 @@ function openYear(year) {
       <span class="back-title">${year}年</span>
     </div>
     <div class="year-total-bar">
-      <div class="ytb-item"><div class="yl">年収(額面)</div><div class="yv g">¥${fmtM(sm.totalGross)}</div></div>
-      <div class="ytb-item"><div class="yl">年収(手取)</div><div class="yv n">¥${fmtM(sm.totalNet)}</div></div>
-      <div class="ytb-item"><div class="yl">賞与合計</div><div class="yv b">¥${fmtM(sm.bonusGross)}</div></div>
+      <div class="ytb-item"><div class="yl">年収(額面)</div><div class="yv g">¥${N(sm.totalGross)}</div></div>
+      <div class="ytb-item"><div class="yl">年収(手取)</div><div class="yv n">¥${N(sm.totalNet)}</div></div>
+      <div class="ytb-item"><div class="yl">賞与合計</div><div class="yv b">¥${N(sm.bonusGross)}</div></div>
     </div>
     <div class="month-grid">`;
 
@@ -805,13 +809,25 @@ function openYear(year) {
           <div class="amt-item"><div class="al">🎁 賞与額面</div><div class="av${hasBonus?' bg':' empty'}">${hasBonus?'¥'+N(bg):'—'}</div></div>
           <div class="amt-item"><div class="al">🎁 賞与手取</div><div class="av${hasBonus?' bn':' empty'}">${hasBonus?'¥'+N(bn):'—'}</div></div>
         </div>
+        ${hasDetailGap(rec)?`<div style="font-size:10px;color:#b45309;margin-top:4px">⚠ 詳細の合計と金額がずれています</div>`:''}
         ${rec.memo?`<div style="font-size:10px;color:var(--muted);margin-top:4px">${eh(rec.memo)}</div>`:''}
         ` : `<div class="month-empty">タップして入力</div>`}
       </div>
       <div class="month-arrow">›</div>
     </div>`;
   }
-  html += `</div>`;
+  const gs = getGensen(year);
+  html += `<div class="month-row${gs?'':' no-data'}" onclick="openGensen(${year})">
+      <div class="month-num" style="font-size:20px">📄</div>
+      <div class="month-divider"></div>
+      <div class="month-data">
+        ${gs ? `<div class="month-row-amounts">
+          <div class="amt-item"><div class="al">源泉徴収票 支払金額</div><div class="av g">¥${N(gs.pay)}</div></div>
+          <div class="amt-item"><div class="al">源泉徴収税額</div><div class="av">¥${N(gs.tax)}</div></div>
+        </div>` : `<div class="month-empty">源泉徴収票を入力</div>`}
+      </div>
+      <div class="month-arrow">›</div>
+    </div></div>`;
   setContent(html);
 }
 
@@ -854,17 +870,34 @@ function openMonth(year, month) {
     </div>`;
   };
 
+  // 還付金は所得税のすぐ下に置く（所得税の項目がなければ控除の最後）
+  const taxField = findTaxField();
+  const refundRow = `<div class="detail-row">
+      <span class="detail-row-lbl" style="color:#166534">↩ 還付金（年末調整）</span>
+      <div class="inp-wrap" style="width:148px;flex-shrink:0">
+        <span class="inp-yen" style="font-size:13px">¥</span>
+        <input type="number" inputmode="numeric" class="inp-field" style="width:148px;font-size:14px;padding:7px 8px 7px 22px"
+          placeholder="0" data-key="${REFUND_KEY}" value="${rec.details ? (rec.details[REFUND_KEY] || '') : ''}" oninput="onDetailInput('${REFUND_KEY}',this.value)">
+      </div>
+    </div>
+    <div id="dc-tax-note" style="display:none;font-size:11px;line-height:1.5;text-align:right;margin:-2px 2px 8px;color:var(--muted)"></div>`;
+
   const detailPanel = fields.length === 0 ? `
     <div style="text-align:center;padding:16px 0;color:var(--muted);font-size:13px">
       設定タブで給与項目を追加してください
     </div>` : `
     ${incFields.length ? `<div class="detail-section-lbl inc">📥 支給項目</div>${incFields.map(detailRow).join('')}` : ''}
-    ${dedFields.length ? `<div class="detail-section-lbl ded">📤 控除項目</div>${dedFields.map(detailRow).join('')}` : ''}
+    ${dedFields.length ? `<div class="detail-section-lbl ded">📤 控除項目</div>${dedFields.map(f => detailRow(f) + (f === taxField ? refundRow : '')).join('')}` : ''}
+    ${taxField ? '' : refundRow}
     <div class="detail-calc-bar">
       <div class="dcb-item"><div class="dl">支給合計</div><div class="dv g" id="dc-inc">¥0</div></div>
-      <div class="dcb-item"><div class="dl">控除合計</div><div class="dv" style="color:#fca5a5" id="dc-ded">¥0</div></div>
+      <div class="dcb-item"><div class="dl">控除合計</div><div class="dv" style="color:#fca5a5" id="dc-ded">¥0</div><div class="dl" id="dc-ref" style="display:none;opacity:0.85"></div></div>
       <div class="dcb-item"><div class="dl">→ 推計 額面</div><div class="dv g" id="dc-gross">¥0</div></div>
       <div class="dcb-item"><div class="dl">→ 推計 手取り</div><div class="dv n" id="dc-net">¥0</div></div>
+    </div>
+    <div id="dc-diff" style="display:none;background:#fef3c7;color:#92400e;border-radius:11px;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.6">
+      <div id="dc-diff-text"></div>
+      <button type="button" onclick="applyDetailTotals()" style="margin-top:8px;width:100%;padding:9px;border:none;border-radius:9px;background:#92400e;color:white;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer">詳細の合計に合わせる</button>
     </div>`;
 
   const html = `
@@ -890,14 +923,14 @@ function openMonth(year, month) {
             <div class="inp-lbl">支給額<span class="sublbl">額面・税引前</span></div>
             <div class="inp-wrap">
               <span class="inp-yen">¥</span>
-              <input type="number" inputmode="numeric" class="inp-field" id="f-sg" value="${v('salaryGross')}" placeholder="0" oninput="updateCalc()">
+              <input type="number" inputmode="numeric" class="inp-field" id="f-sg" value="${v('salaryGross')}" placeholder="0" oninput="onMainInput(this)">
             </div>
           </div>
           <div class="inp-row">
             <div class="inp-lbl">手取り<span class="sublbl">税引後・振込額</span></div>
             <div class="inp-wrap">
               <span class="inp-yen">¥</span>
-              <input type="number" inputmode="numeric" class="inp-field" id="f-sn" value="${v('salaryNet')}" placeholder="0" oninput="updateCalc()">
+              <input type="number" inputmode="numeric" class="inp-field" id="f-sn" value="${v('salaryNet')}" placeholder="0" oninput="onMainInput(this)">
             </div>
           </div>
         </div>
@@ -965,7 +998,8 @@ function openMonth(year, month) {
       setTimeout(() => toggleDetail(), 50);
     }
   }
-  updateCalc();
+  initManualFlags();
+  recalcFromDetails();
 }
 
 function toggleDetail() {
@@ -975,31 +1009,116 @@ function toggleDetail() {
   if (!btn || !panel) return;
   btn.classList.toggle('open', S.detailOpen);
   panel.classList.toggle('open', S.detailOpen);
-  btn.querySelector('span:last-child').textContent = S.detailOpen ? '▲ 詳細を閉じる' : '▼ 詳細を入力する（基本給・手当・控除）';
+  btn.querySelector('span:last-child').textContent = S.detailOpen ? '▲ 閉じる' : '▼';
 }
 
 function onDetailInput(key, val) {
   S.detailFields[key] = val;
-  // 詳細から支給合計・控除合計を自動計算してメイン欄に反映
-  const fields = S.config.fields || [];
+  recalcFromDetails();
+}
+
+// 還付金は details の中に保存する（スプレッドシート側の変更は不要）
+const REFUND_KEY = '_tax_refund';
+function findTaxField() {
+  return (S.config.fields || []).find(f => f.category === 'deduction' && /所得税/.test(f.label));
+}
+
+// 詳細項目の支給合計・控除合計・還付金
+function detailTotals(details) {
+  const src = details || S.detailFields;
   let inc = 0, ded = 0;
-  fields.forEach(f => {
-    const v = parseInt(S.detailFields[f.key]) || 0;
+  (S.config.fields || []).forEach(f => {
+    const v = parseInt(src[f.key]) || 0;
     if (f.category === 'income') inc += v;
     else ded += v;
   });
-  // 詳細計算バーを更新
-  const el = id => document.getElementById(id);
-  if (el('dc-inc'))   el('dc-inc').textContent   = '¥' + N(inc);
-  if (el('dc-ded'))   el('dc-ded').textContent   = '¥' + N(ded);
-  if (el('dc-gross')) el('dc-gross').textContent = '¥' + N(inc);
-  if (el('dc-net'))   el('dc-net').textContent   = '¥' + N(inc - ded);
-  // メイン欄に自動反映
+  return { inc, ded, ref: parseInt(src[REFUND_KEY]) || 0 };
+}
+
+// 保存済みの金額が詳細の合計とずれている月か
+function hasDetailGap(rec) {
+  if (!rec.details || typeof rec.details !== 'object') return false;
+  const { inc, ded, ref } = detailTotals(rec.details);
+  const sg = +rec.salaryGross || 0, sn = +rec.salaryNet || 0;
+  return !!((inc && inc !== sg) || ((ded || ref) && sn !== sg - ded + ref));
+}
+
+// 支給額・手取りを直接入力したら「手入力」扱いにして、詳細側から上書きしない
+// （空欄に戻すと自動計算に戻る）
+function onMainInput(el) {
+  if (el.value !== '') el.dataset.manual = '1';
+  else delete el.dataset.manual;
+  recalcFromDetails(el);
+}
+
+// 読み込んだ金額が詳細の合計と一致していれば自動計算、違えば手入力とみなす
+function initManualFlags() {
   const sgEl = document.getElementById('f-sg');
   const snEl = document.getElementById('f-sn');
-  if (sgEl && !sgEl.dataset.manual) sgEl.value = inc || '';
-  if (snEl && !snEl.dataset.manual) snEl.value = (inc - ded) || '';
+  const { inc, ded, ref } = detailTotals();
+  const sg = parseInt(sgEl.value) || 0;
+  const sn = parseInt(snEl.value) || 0;
+  delete sgEl.dataset.manual;
+  delete snEl.dataset.manual;
+  if (sg && sg !== inc) sgEl.dataset.manual = '1';
+  if (sn && !((inc || ded || ref) && sn === (sg || inc) - ded + ref)) snEl.dataset.manual = '1';
+}
+
+// 詳細の合計を反映する。手入力された欄は残し、差額だけ表示する
+// typing: いま入力中の欄（書き換えない）
+function recalcFromDetails(typing) {
+  const el = id => document.getElementById(id);
+  const sgEl = el('f-sg'), snEl = el('f-sn');
+  if (!sgEl || !snEl) return;
+  const { inc, ded, ref } = detailTotals();
+
+  if (!sgEl.dataset.manual && sgEl !== typing) sgEl.value = inc || '';
+  const gross = sgEl.dataset.manual ? (parseInt(sgEl.value) || 0) : inc;
+  // 手取りは「支給額 − 控除合計 ＋ 還付金」。支給額が未入力で控除だけのときは出さない
+  const net = gross && (inc || ded || ref) ? gross - ded + ref : 0;
+  if (!snEl.dataset.manual && snEl !== typing) snEl.value = net || '';
+
+  if (el('dc-inc'))   el('dc-inc').textContent   = '¥' + N(inc);
+  if (el('dc-ded'))   el('dc-ded').textContent   = '¥' + N(ded);
+  if (el('dc-gross')) el('dc-gross').textContent = '¥' + N(gross);
+  if (el('dc-net'))   el('dc-net').textContent   = '¥' + N(net);
+
+  if (el('dc-ref')) {
+    el('dc-ref').style.display = ref ? '' : 'none';
+    el('dc-ref').textContent = '＋還付金 ¥' + N(ref);
+  }
+  // 所得税と還付金の見比べ
+  const note = el('dc-tax-note'), taxField = findTaxField();
+  if (note) {
+    const tax = taxField ? parseInt(S.detailFields[taxField.key]) || 0 : 0;
+    note.style.display = ref || tax < 0 ? '' : 'none';
+    note.style.color = tax < 0 ? '#b45309' : 'var(--muted)';
+    note.textContent = tax < 0
+      ? (ref ? '⚠ 所得税がマイナスのままです。還付金と二重に足されます'
+             : '所得税がマイナスです。所得税と還付金に分けて入力できます')
+      : `所得税 ¥${N(tax)} − 還付金 ¥${N(ref)} ＝ 差引 ¥${N(tax - ref)}`;
+  }
+
+  // 手入力の金額と詳細の合計のずれを表示
+  const msgs = [];
+  if (sgEl.dataset.manual && inc && inc !== gross)
+    msgs.push(`支給額 ¥${N(gross)} に対し、支給項目の合計は ¥${N(inc)}（差 ¥${N(Math.abs(gross - inc))}）`);
+  const sn = parseInt(snEl.value) || 0;
+  if (snEl.dataset.manual && (ded || ref) && net && net !== sn)
+    msgs.push(`手取り ¥${N(sn)} に対し、詳細から計算した額は ¥${N(net)}（差 ¥${N(Math.abs(sn - net))}）`);
+  if (el('dc-diff')) {
+    el('dc-diff').style.display = msgs.length ? '' : 'none';
+    el('dc-diff-text').innerHTML = msgs.join('<br>');
+  }
   updateCalc();
+}
+
+// 手入力をやめて詳細の合計に合わせる（詳細が空の側は手入力を残す）
+function applyDetailTotals() {
+  const { inc, ded, ref } = detailTotals();
+  if (inc) delete document.getElementById('f-sg').dataset.manual;
+  if (ded || ref) delete document.getElementById('f-sn').dataset.manual;
+  recalcFromDetails();
 }
 
 function updateCalc() {
@@ -1030,6 +1149,9 @@ function copyFromPrev() {
 
   // 詳細項目を復元
   S.detailFields = prev.details ? {...prev.details} : {};
+  delete S.detailFields[REFUND_KEY]; // 還付金はコピーしない
+  const refEl = document.querySelector(`[data-key="${REFUND_KEY}"]`);
+  if (refEl) refEl.value = '';
   const fields = S.config.fields || [];
   fields.forEach(f => {
     const el = document.querySelector(`[data-key="${f.key}"]`);
@@ -1041,8 +1163,112 @@ function copyFromPrev() {
     if (!S.detailOpen) toggleDetail();
   }
 
-  updateCalc();
+  initManualFlags();
+  recalcFromDetails();
   toast('📋 前月の内容を読み込みました。確認して保存してください');
+}
+
+// ════════════════════════════════════════
+//  源泉徴収票（年1件。month=99 の行の details に保存）
+// ════════════════════════════════════════
+const GENSEN_MONTH = 99;
+const GENSEN_FIELDS = [
+  ['pay',       '支払金額'],
+  ['afterDed',  '給与所得控除後の金額'],
+  ['deduction', '所得控除の額の合計額'],
+  ['tax',       '源泉徴収税額'],
+  ['social',    '社会保険料等の金額'],
+  ['life',      '生命保険料の控除額'],
+  ['quake',     '地震保険料の控除額'],
+  ['housing',   '住宅借入金等特別控除の額'],
+];
+function getGensen(year) {
+  const rec = S.allData.find(d => d.year===year && d.month===GENSEN_MONTH);
+  const g = rec && rec.details;
+  return g && (g.note || GENSEN_FIELDS.some(([k]) => +g[k])) ? g : null;
+}
+
+function openGensen(year) {
+  S.editKey = { year, month: GENSEN_MONTH };
+  const g = getGensen(year) || {};
+  updateHdr(`${year}年 源泉徴収票`, []);
+
+  // 月次データからの年間集計（見比べ用）
+  const rows = monthRows(year), sm = yearSummary(year);
+  const fields = S.config.fields || [];
+  const sumOf = f => f ? rows.reduce((a,d)=>a+(parseInt((d.details||{})[f.key])||0),0) : 0;
+  const commute = fields.filter(f => f.category==='income' && /通勤|交通/.test(f.label)).reduce((a,f)=>a+sumOf(f),0);
+  const tax = sumOf(findTaxField());
+  const refund = sumOf({ key: REFUND_KEY });
+  const line = (l, v) => `<div class="inp-row"><div class="inp-lbl">${l}</div><div style="font-family:'DM Mono',monospace;font-size:14px">¥${N(v)}</div></div>`;
+
+  setContent(`<div class="input-page">
+      <div class="back-row" style="padding-top:6px">
+        <button class="back-btn" onclick="openYear(${year})">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+          ${year}年
+        </button>
+        <span class="back-title">源泉徴収票</span>
+      </div>
+      <div class="inp-section">
+        <div class="inp-section-title">📄 源泉徴収票の金額</div>
+        <div class="inp-card">
+          ${GENSEN_FIELDS.map(([k,l]) => `<div class="inp-row">
+            <div class="inp-lbl">${l}</div>
+            <div class="inp-wrap"><span class="inp-yen">¥</span>
+              <input type="number" inputmode="numeric" class="inp-field" id="gs-${k}" value="${eh(g[k])}" placeholder="0"${k==='pay'?' oninput="updateGensenDiff()"':''}>
+            </div>
+          </div>`).join('')}
+          <div class="inp-row"><input type="text" class="inp-memo" id="gs-note" value="${eh(g.note).replace(/"/g,'&quot;')}" placeholder="メモ（摘要など）" maxlength="200"></div>
+        </div>
+      </div>
+      <div class="inp-section">
+        <div class="inp-section-title">🔍 給与帳の年間合計（${sm.months}ヶ月分）</div>
+        <div class="inp-card">
+          ${line('年収（額面）', sm.totalGross)}
+          ${line('うち通勤手当', commute)}
+          ${line('通勤手当を除いた額面', sm.totalGross - commute)}
+          <div class="inp-row" id="gs-diff-row"><div class="inp-lbl">支払金額との差</div><div id="gs-diff" style="font-family:'DM Mono',monospace;font-size:14px;font-weight:700"></div></div>
+          ${line('所得税の合計（月給分）', tax)}
+          ${line('還付金の合計', refund)}
+        </div>
+        <div style="font-size:11px;color:var(--muted);line-height:1.6;padding:8px 4px 0">通勤手当は非課税の範囲なら支払金額に入りません。賞与から引かれた所得税は給与帳に項目がないため、上の所得税には入っていません。</div>
+      </div>
+      <button class="btn-save" id="gs-save" data-base="${sm.totalGross - commute}" onclick="saveGensen()">保存する</button>
+    </div>`);
+  updateGensenDiff();
+}
+
+function updateGensenDiff() {
+  const pay = parseInt(document.getElementById('gs-pay').value) || 0;
+  const diff = pay - (+document.getElementById('gs-save').dataset.base);
+  const el = document.getElementById('gs-diff');
+  el.textContent = !pay ? '—' : diff === 0 ? '✅ 一致' : (diff > 0 ? '+' : '−') + '¥' + N(Math.abs(diff));
+  el.style.color = !pay ? 'var(--muted)' : diff === 0 ? 'var(--net)' : '#b45309';
+}
+
+async function saveGensen() {
+  const { year } = S.editKey;
+  const details = {};
+  GENSEN_FIELDS.forEach(([k]) => { const v = parseInt(document.getElementById('gs-'+k).value); if (v) details[k] = v; });
+  const note = document.getElementById('gs-note').value.trim();
+  if (note) details.note = note;
+  if (!Object.keys(details).length && !getGensen(year)) { toast('❌ 金額を入力してください'); return; }
+  const btn = document.getElementById('gs-save');
+  btn.disabled = true; btn.textContent = '保存中...';
+  const record = { year, month: GENSEN_MONTH, salaryGross:0, salaryNet:0, bonusGross:0, bonusNet:0, memo:'源泉徴収票', details };
+  try {
+    await api({ action:'save', record });
+    const idx = S.allData.findIndex(d => d.year===year && d.month===GENSEN_MONTH);
+    if (idx >= 0) S.allData[idx] = {...S.allData[idx], ...record};
+    else S.allData.push({ id: Date.now().toString(), ...record });
+    saveCache();
+    toast('✅ 源泉徴収票を保存しました');
+    openYear(year);
+  } catch(e) {
+    toast('❌ 保存に失敗しました');
+    btn.disabled = false; btn.textContent = '保存する';
+  }
 }
 
 async function saveMonth() {
@@ -1185,7 +1411,7 @@ function refreshGraph() {
   document.getElementById('g-yr-lbl').textContent = S.graphYear + '年';
   document.getElementById('g-prev').disabled = yrs.indexOf(S.graphYear) >= yrs.length-1;
   document.getElementById('g-next').disabled = yrs.indexOf(S.graphYear) <= 0;
-  const yd = S.allData.filter(d => d.year === S.graphYear);
+  const yd = monthRows(S.graphYear);
   renderKPI(yd, S.graphYear);
   if (S.graphTab === 'monthly') renderMonthlyChart(yd, S.graphYear);
   else { renderCmp(); renderYearlyLine(); }
@@ -1201,7 +1427,7 @@ function setGTab(t) {
     document.getElementById('st-'+k).classList.toggle('active', k===t);
     document.getElementById('g-'+k).style.display = k===t?'block':'none';
   });
-  const yd = S.allData.filter(d => d.year===S.graphYear);
+  const yd = monthRows(S.graphYear);
   if (t==='monthly') renderMonthlyChart(yd, S.graphYear);
   else { renderCmp(); renderYearlyLine(); }
 }
@@ -1212,15 +1438,15 @@ function renderKPI(yd, yr) {
   const bg = yd.reduce((a,d)=>a+(+d.bonusGross||0),0);
   const bn = yd.reduce((a,d)=>a+(+d.bonusNet||0),0);
   const tg = sg+bg, tn = sn+bn;
-  const prev = S.allData.filter(d=>d.year===yr-1).reduce((a,d)=>a+(+d.salaryGross||0)+(+d.bonusGross||0),0);
+  const prev = monthRows(yr-1).reduce((a,d)=>a+(+d.salaryGross||0)+(+d.bonusGross||0),0);
   const delta = prev ? ((tg-prev)/prev*100).toFixed(1) : null;
   const dStr = delta===null?'—':(+delta>=0?`▲${delta}%`:`▼${Math.abs(delta)}%`);
   const dc = delta===null?'var(--muted)':(+delta>=0?'var(--net)':'var(--danger)');
   document.getElementById('kpi-grid').innerHTML = `
-    <div class="kpi-card kg"><div class="kl">年収(額面)</div><div class="kv">¥${fmtM(tg)}</div><div class="ks" style="color:${dc}">${dStr} 前年比</div></div>
-    <div class="kpi-card kn"><div class="kl">年収(手取り)</div><div class="kv">¥${fmtM(tn)}</div><div class="ks">控除率 ${tg?((tg-tn)/tg*100).toFixed(1):0}%</div></div>
-    <div class="kpi-card ka"><div class="kl">給与月平均</div><div class="kv">¥${fmtM(yd.length?Math.round(sg/yd.length):0)}</div><div class="ks">${yd.length}ヶ月</div></div>
-    <div class="kpi-card kb"><div class="kl">賞与合計</div><div class="kv">¥${fmtM(bg)}</div><div class="ks">${yd.filter(d=>+d.bonusGross>0).length}回分</div></div>`;
+    <div class="kpi-card kg"><div class="kl">年収(額面)</div><div class="kv">¥${N(tg)}</div><div class="ks" style="color:${dc}">${dStr} 前年比</div></div>
+    <div class="kpi-card kn"><div class="kl">年収(手取り)</div><div class="kv">¥${N(tn)}</div><div class="ks">控除率 ${tg?((tg-tn)/tg*100).toFixed(1):0}%</div></div>
+    <div class="kpi-card ka"><div class="kl">給与月平均</div><div class="kv">¥${N(yd.length?Math.round(sg/yd.length):0)}</div><div class="ks">${yd.length}ヶ月</div></div>
+    <div class="kpi-card kb"><div class="kl">賞与合計</div><div class="kv">¥${N(bg)}</div><div class="ks">${yd.filter(d=>+d.bonusGross>0).length}回分</div></div>`;
 }
 
 function renderMonthlyChart(yd, yr) {
@@ -1295,7 +1521,7 @@ function renderCmp() {
   const yrs = getYears();
   if(!yrs.length){el.innerHTML='<div class="empty-state" style="padding:20px"><p>データなし</p></div>';return;}
   const ann = yrs.map(y=>{
-    const d=S.allData.filter(s=>s.year===y);
+    const d=monthRows(y);
     const tg=d.reduce((a,s)=>a+(+s.salaryGross||0)+(+s.bonusGross||0),0);
     const tn=d.reduce((a,s)=>a+(+s.salaryNet||0)+(+s.bonusNet||0),0);
     return{year:y,tg,tn,mo:d.length};
@@ -1308,8 +1534,8 @@ function renderCmp() {
     return`<div class="cmp-row">
       <div class="cmp-yr">${a.year}</div>
       <div class="cmp-bars">
-        <div class="bar-row"><div class="bar-bg"><div class="bar-fill" style="background:var(--gross);width:${(a.tg/maxG*100).toFixed(1)}%"></div></div><div class="bar-amt" style="color:var(--gross)">¥${fmtM(a.tg)}</div></div>
-        <div class="bar-row"><div class="bar-bg"><div class="bar-fill" style="background:var(--net);width:${(a.tn/maxG*100).toFixed(1)}%"></div></div><div class="bar-amt" style="color:var(--net)">¥${fmtM(a.tn)}</div></div>
+        <div class="bar-row"><div class="bar-bg"><div class="bar-fill" style="background:var(--gross);width:${(a.tg/maxG*100).toFixed(1)}%"></div></div><div class="bar-amt" style="color:var(--gross)">¥${N(a.tg)}</div></div>
+        <div class="bar-row"><div class="bar-bg"><div class="bar-fill" style="background:var(--net);width:${(a.tn/maxG*100).toFixed(1)}%"></div></div><div class="bar-amt" style="color:var(--net)">¥${N(a.tn)}</div></div>
       </div>
       <div class="cmp-right"><span class="delta ${cls}">${ds}</span><span class="cmp-mo">${a.mo}ヶ月</span></div>
     </div>`;
@@ -1323,7 +1549,7 @@ function renderYearlyLine() {
   const ctx=cvs.getContext('2d');ctx.scale(dpr,dpr);ctx.clearRect(0,0,W,H);
   const yrs=getYears().slice().reverse();
   if(yrs.length<2){ctx.fillStyle='#9ca3af';ctx.font='13px "Noto Sans JP"';ctx.textAlign='center';ctx.fillText('2年以上のデータが揃うと表示されます',W/2,H/2);return;}
-  const ann=yrs.map(y=>{const d=S.allData.filter(s=>s.year===y);return{g:d.reduce((a,s)=>a+(+s.salaryGross||0)+(+s.bonusGross||0),0),n:d.reduce((a,s)=>a+(+s.salaryNet||0)+(+s.bonusNet||0),0)};});
+  const ann=yrs.map(y=>{const d=monthRows(y);return{g:d.reduce((a,s)=>a+(+s.salaryGross||0)+(+s.bonusGross||0),0),n:d.reduce((a,s)=>a+(+s.salaryNet||0)+(+s.bonusNet||0),0)};});
   const maxV=Math.max(...ann.map(a=>a.g),1);
   const PL=12,PR=12,PT=14,PB=26,cW=W-PL-PR,cH=H-PT-PB;
   ctx.strokeStyle='#e2ddd6';ctx.lineWidth=0.8;
